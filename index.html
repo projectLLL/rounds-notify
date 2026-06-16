@@ -48,9 +48,11 @@ body{font-family:'Noto Sans KR','Apple SD Gothic Neo',sans-serif;background:line
 .send-spinner{width:48px;height:48px;border:4px solid rgba(14,165,233,.2);border-top-color:#0ea5e9;border-radius:50%;animation:spin .8s linear infinite}
 .result-circle{width:100px;height:100px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:48px;color:#fff}
 .retry-btn{padding:14px 32px;font-size:15px;font-weight:700;color:#fff;background:linear-gradient(145deg,#0ea5e9,#0284c7);border:none;border-radius:14px;cursor:pointer;font-family:inherit}
-.big-btn{width:180px;height:180px;border-radius:50%;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:linear-gradient(145deg,#0ea5e9,#0284c7);box-shadow:0 8px 40px rgba(14,165,233,.45),0 0 80px rgba(14,165,233,.15);font-family:inherit}
-.big-btn-icon{font-size:36px}
-.big-btn-text{font-size:18px;font-weight:800;color:#fff}
+.idle-hint{font-size:15px;color:#64748b;text-align:center;line-height:1.6}
+.big-btn{width:200px;height:200px;border-radius:50%;border:none;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:linear-gradient(145deg,#0ea5e9,#0284c7);box-shadow:0 8px 40px rgba(14,165,233,.45),0 0 80px rgba(14,165,233,.15);font-family:inherit;-webkit-tap-highlight-color:transparent;transition:transform .15s}
+.big-btn:active{transform:scale(.95)}
+.big-btn-icon{font-size:48px}
+.big-btn-text{font-size:22px;font-weight:800;color:#fff}
 .footer{padding:16px 0;text-align:center;font-size:13px;color:#475569}
 
 /* Guide Overlay */
@@ -106,6 +108,14 @@ body{font-family:'Noto Sans KR','Apple SD Gothic Neo',sans-serif;background:line
       <button class="settings-btn" onclick="goSettings()">⚙️</button>
     </div>
     <div class="center">
+      <!-- Idle (DEFAULT landing state - requires explicit tap) -->
+      <div id="v-idle" class="col hidden" style="animation:fadeIn .3s ease">
+        <p id="idle-text" class="idle-hint">회진 시작 시<br>아래 버튼을 눌러주세요</p>
+        <button class="big-btn" onclick="startCountdown()">
+          <span class="big-btn-icon">📢</span>
+          <span class="big-btn-text">회진이요~</span>
+        </button>
+      </div>
       <!-- Countdown -->
       <div id="v-countdown" class="col hidden" style="animation:fadeIn .3s ease">
         <p class="count-label">알림을 보냅니다</p>
@@ -127,15 +137,7 @@ body{font-family:'Noto Sans KR','Apple SD Gothic Neo',sans-serif;background:line
       <div id="v-result" class="col hidden" style="animation:successPop .4s ease">
         <div id="result-circle" class="result-circle"></div>
         <p id="result-msg" style="font-size:18px;font-weight:700"></p>
-        <button class="retry-btn" onclick="startCountdown()">다시 보내기</button>
-      </div>
-      <!-- Idle -->
-      <div id="v-idle" class="col hidden" style="animation:fadeIn .3s ease">
-        <p id="idle-text" style="font-size:15px;color:#64748b;text-align:center">아래 버튼을 눌러 알림을 보내세요</p>
-        <button class="big-btn" onclick="startCountdown()">
-          <span class="big-btn-icon">📢</span>
-          <span class="big-btn-text">회진이요~</span>
-        </button>
+        <button class="retry-btn" onclick="backToIdle()">확인</button>
       </div>
     </div>
     <div class="footer">
@@ -187,22 +189,17 @@ let config = { botToken:'', chatId:'', doctorName:'이동훈 박사', setupDone:
 let countdownVal = null;
 let timerId = null;
 
-// ── Helpers ──
 function show(id){ document.getElementById(id).classList.remove('hidden'); }
 function hide(id){ document.getElementById(id).classList.add('hidden'); }
-function hideAllViews(){ ['v-countdown','v-sending','v-result','v-idle'].forEach(hide); }
+function hideAllViews(){ ['v-idle','v-countdown','v-sending','v-result'].forEach(hide); }
 
 function loadConfig(){
-  try {
-    const s = localStorage.getItem(STORAGE_KEY);
-    if(s) config = JSON.parse(s);
-  } catch(e){}
+  try { const s = localStorage.getItem(STORAGE_KEY); if(s) config = JSON.parse(s); } catch(e){}
 }
 function storeConfig(){
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)); } catch(e){}
 }
 
-// ── Ring ──
 function updateRing(val){
   const ring = document.getElementById('ring');
   const pct = val / 3;
@@ -212,21 +209,29 @@ function updateRing(val){
   document.getElementById('count-num').textContent = val;
 }
 
-// ── Screens ──
 function showSetup(){
   hide('loading'); hide('main'); show('setup');
   document.getElementById('inp-token').value = config.botToken;
   document.getElementById('inp-chatid').value = config.chatId;
   document.getElementById('inp-doctor').value = config.doctorName || '이동훈 박사';
 }
+
+// IMPORTANT: Main screen lands on IDLE. It does NOT auto-send.
+// A notification is only sent after an explicit tap on the button.
 function showMain(){
   hide('loading'); hide('setup'); show('main');
   document.getElementById('footer-text').textContent = config.doctorName + ' · 입원병동 회진';
-  hideAllViews();
-  startCountdown();
+  backToIdle();
 }
 
-// ── Actions ──
+function backToIdle(){
+  clearTimeout(timerId);
+  countdownVal = null;
+  hideAllViews();
+  show('v-idle');
+  document.getElementById('idle-text').innerHTML = '회진 시작 시<br>아래 버튼을 눌러주세요';
+}
+
 function saveSetup(){
   const t = document.getElementById('inp-token').value.trim();
   const c = document.getElementById('inp-chatid').value.trim();
@@ -245,6 +250,7 @@ function toggleGuide(){
   document.getElementById('guide-overlay').classList.toggle('hidden');
 }
 
+// Countdown only starts from an explicit user tap (button onclick)
 function startCountdown(){
   hideAllViews();
   show('v-countdown');
@@ -268,7 +274,9 @@ function cancelCountdown(){
   hideAllViews();
   show('v-idle');
   document.getElementById('idle-text').textContent = '취소되었습니다';
-  setTimeout(()=>{ document.getElementById('idle-text').textContent = '아래 버튼을 눌러 알림을 보내세요'; }, 3000);
+  setTimeout(()=>{
+    document.getElementById('idle-text').innerHTML = '회진 시작 시<br>아래 버튼을 눌러주세요';
+  }, 2500);
 }
 
 async function sendAlert(){
@@ -280,8 +288,7 @@ async function sendAlert(){
   const timeStr = now.toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'});
   const message = `🏥 회진 알림\n\n${config.doctorName}님 회진이 시작됩니다.\n⏰ ${timeStr}\n\n병동으로 이동해 주세요.`;
 
-  let ok = false;
-  let errMsg = '';
+  let ok = false, errMsg = '';
   try {
     const res = await fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`,{
       method:'POST',
@@ -289,11 +296,8 @@ async function sendAlert(){
       body: JSON.stringify({ chat_id: config.chatId, text: message })
     });
     const data = await res.json();
-    if(data.ok) ok = true;
-    else errMsg = data.description || '알 수 없는 오류';
-  } catch(e){
-    errMsg = '네트워크 오류';
-  }
+    if(data.ok) ok = true; else errMsg = data.description || '알 수 없는 오류';
+  } catch(e){ errMsg = '네트워크 오류'; }
 
   hideAllViews();
   show('v-result');
